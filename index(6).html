@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Expense Tracker Pro</title>
+<style>
+
+body{
+    font-family:Arial,sans-serif;
+    background:#f4f4f4;
+    margin:0;
+    padding:20px;
+}
+
+#loginBox,
+#mainContent{
+    max-width:800px;
+    margin:auto;
+    background:#fff;
+    padding:20px;
+    border-radius:10px;
+    box-shadow:0 0 10px rgba(0,0,0,.1);
+}
+
+#mainContent{
+    display:none;
+}
+
+input,select,button{
+    padding:10px;
+    margin:5px;
+}
+
+input,select{
+    width:200px;
+}
+
+button{
+    cursor:pointer;
+}
+
+.addBtn{
+    background:green;
+    color:white;
+    border:none;
+    border-radius:50%;
+    width:50px;
+    height:50px;
+    font-size:24px;
+}
+
+.plus{
+    color:green;
+    font-weight:bold;
+}
+
+.minus{
+    color:red;
+    font-weight:bold;
+}
+
+table{
+    width:100%;
+    border-collapse:collapse;
+    margin-top:20px;
+}
+
+table th,
+table td{
+    border:1px solid #ddd;
+    padding:10px;
+    text-align:center;
+}
+
+table th{
+    background:#28a745;
+    color:white;
+}
+
+.summary{
+    margin-top:20px;
+    display:flex;
+    justify-content:space-around;
+    flex-wrap:wrap;
+}
+
+.summary div{
+    padding:10px;
+    font-weight:bold;
+}
+
+.error{
+    color:red;
+}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+</head>
+<body>
+<div class="container">
+<div class="card" id="loginBox">
+<h2>Login</h2>
+<input type="password" id="password" placeholder="Password">
+<button onclick="checkPassword()">Login</button>
+<p id="error"></p>
+</div>
+
+<div id="mainContent" style="display:none">
+<div class="topbar">
+<button onclick="exportExcel()">📤 Export Excel</button>
+</div>
+
+<div class="card">
+<h2>Add / Edit Record</h2>
+<input type="date" id="date">
+<input type="number" id="amount" placeholder="Amount">
+<select id="type">
+<option value="+">Income</option>
+<option value="-">Expense</option>
+</select>
+<button onclick="addRecord()">Save Record</button>
+</div>
+
+<div class="card summary">
+<div class="box">Income ₹<span id="income">0</span></div>
+<div class="box">Expense ₹<span id="expense">0</span></div>
+<div class="box">Balance ₹<span id="balance">0</span></div>
+</div>
+<div class="card">
+
+<h2>Monthly Summary</h2>
+
+<select id="monthSelect">
+    <option value="01">January</option>
+    <option value="02">February</option>
+    <option value="03">March</option>
+    <option value="04">April</option>
+    <option value="05">May</option>
+    <option value="06">June</option>
+    <option value="07">July</option>
+    <option value="08">August</option>
+    <option value="09">September</option>
+    <option value="10">October</option>
+    <option value="11">November</option>
+    <option value="12">December</option>
+</select>
+
+<button onclick="generateReport()">
+    Generate Report
+</button>
+
+<div id="reportResult"></div>
+
+</div>
+
+<div class="card">
+<input id="searchBox" placeholder="Search..." onkeyup="displayRecords()">
+</div>
+
+<div class="card">
+<table>
+<thead><tr><th>Date</th><th>Amount</th><th>Actions</th></tr></thead>
+<tbody id="tableBody"></tbody>
+</table>
+</div>
+</div>
+</div>
+
+<script>
+const CORRECT_PASSWORD="1234";
+let records=JSON.parse(localStorage.getItem("records"))||[];
+let editIndex=-1;
+
+function checkPassword(){
+ if(password.value===CORRECT_PASSWORD){
+  loginBox.style.display="none";
+  mainContent.style.display="block";
+  displayRecords();
+ } else error.innerText="Wrong Password";
+}
+
+function sortRecords(){
+ records.sort((a,b)=>{
+ let [d1,m1,y1]=a.date.split("-");
+ let [d2,m2,y2]=b.date.split("-");
+ return new Date(y1,m1-1,d1)-new Date(y2,m2-1,d2);
+ });
+}
+
+function addRecord(){
+ let raw=date.value;
+ if(!raw||!amount.value)return alert("Fill all fields");
+ let [y,m,d]=raw.split("-");
+ let obj={date:`${d}-${m}-${y}`,amount:amount.value,type:type.value};
+
+ if(editIndex>=0){records[editIndex]=obj;editIndex=-1;}
+ else records.push(obj);
+
+ sortRecords();
+ localStorage.setItem("records",JSON.stringify(records));
+ date.value="";amount.value="";
+ displayRecords();
+}
+
+function displayRecords(){
+ let tb=tableBody;
+ tb.innerHTML="";
+ let s=searchBox.value.toLowerCase();
+ let income=0,expense=0;
+
+ records.forEach((r,i)=>{
+  if(!r.date.toLowerCase().includes(s) && !String(r.amount).includes(s)) return;
+
+  let row=tb.insertRow();
+  row.insertCell(0).innerText=r.date;
+  let c=row.insertCell(1);
+  c.innerText=r.type+" ₹"+r.amount;
+  c.className=r.type==="+"?"plus":"minus";
+
+  if(r.type==="+") income+=Number(r.amount); else expense+=Number(r.amount);
+
+  row.insertCell(2).innerHTML=`
+  <div class='actions'>
+  <button onclick="editRecord(${i})">Edit</button>
+  <button onclick="deleteRecord(${i})">Delete</button>
+  </div>`;
+ });
+
+ document.getElementById("income").innerText=income;
+ document.getElementById("expense").innerText=expense;
+ document.getElementById("balance").innerText=income-expense;
+}
+
+function editRecord(i){
+ let r=records[i];
+ let [d,m,y]=r.date.split("-");
+ date.value=`${y}-${m}-${d}`;
+ amount.value=r.amount;
+ type.value=r.type;
+ editIndex=i;
+}
+
+function deleteRecord(i){
+ if(confirm("Delete?")){
+ records.splice(i,1);
+ localStorage.setItem("records",JSON.stringify(records));
+ displayRecords();
+ }
+}
+
+function exportExcel(){
+
+let data = [
+    ["Date","Type","Amount"]
+];
+
+records.forEach(r=>{
+    data.push([
+        r.date,
+        r.type === "+" ? "Income" : "Expense",
+        r.amount
+    ]);
+});
+
+let ws = XLSX.utils.aoa_to_sheet(data);
+let wb = XLSX.utils.book_new();
+
+XLSX.utils.book_append_sheet(
+    wb,
+    ws,
+    "Expense Report"
+);
+
+XLSX.writeFile(
+    wb,
+    "Expense_Report.xlsx"
+);
+
+
+}
+
+
+function generateReport(){
+
+let month =
+document.getElementById("monthSelect").value;
+
+let income = 0;
+let expense = 0;
+
+records.forEach(item=>{
+
+    let itemMonth =
+    item.date.split("-")[1];
+
+    if(itemMonth === month){
+
+        if(item.type === "+"){
+            income += Number(item.amount);
+        }else{
+            expense += Number(item.amount);
+        }
+    }
+});
+
+let balance = income - expense;
+
+document.getElementById("reportResult")
+.innerHTML = `
+    <div style="padding:15px">
+        <h3 style="color:green">
+            Income : ₹${income}
+        </h3>
+
+        <h3 style="color:red">
+            Expense : ₹${expense}
+        </h3>
+
+        <h3>
+            Balance : ₹${balance}
+        </h3>
+    </div>
+`;
+
+
+}
+
+</script>
+</body>
+</html>
